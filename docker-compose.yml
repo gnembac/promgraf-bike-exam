@@ -1,5 +1,71 @@
 services:
-  evaluation:
-    build: ./src/evaluation
+  bike-api:
+    build:
+      context: .
+      dockerfile: src/api/Dockerfile
+    #container_name: bike-api
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+    networks:
+      - monitoring-net
+
+  prometheus:
+    image: prom/prometheus:latest
+    #container_name: prometheus
+    ports:
+      - "9090:9090"
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.enable-lifecycle"
+    volumes:
+      - ./deployment/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deployment/prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus_data:/prometheus
     depends_on:
       - bike-api
+      - node-exporter
+    networks:
+      - monitoring-net
+
+  grafana:
+    image: grafana/grafana:latest
+    #container_name: grafana
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+    - ./deployment/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources
+    - ./deployment/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards
+    - ./deployment/grafana/dashboards:/var/lib/grafana/dashboards
+    depends_on:
+      - prometheus
+    networks:
+      - monitoring-net
+
+  node-exporter:
+    image: prom/node-exporter:latest
+    #container_name: node-exporter
+    ports:
+      - "9100:9100"
+    restart: unless-stopped
+    command:
+      - "--path.rootfs=/host"
+    volumes:
+      - "/:/host:ro,rslave"
+    networks:
+      - monitoring-net
+
+volumes:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  monitoring-net:
+    driver: bridge

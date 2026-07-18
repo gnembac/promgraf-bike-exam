@@ -12,8 +12,8 @@ warnings.filterwarnings('ignore', message='Unverified HTTPS request')
 
 # --- Configuration ---
 DATASET_URL = "https://archive.ics.uci.edu/static/public/275/bike+sharing+dataset.zip"
-API_EVALUATE_URL = "http://bike-api:8080/evaluate"
-API_PREDICT_URL = "http://bike-api:8080/predict"
+API_EVALUATE_URL = "http://localhost:8080/evaluate"
+API_PREDICT_URL = "http://localhost:8080/predict"
 
 EVALUATION_SAMPLE_SIZE = 1000 # Nombre d'échantillons à utiliser pour chaque évaluation
 

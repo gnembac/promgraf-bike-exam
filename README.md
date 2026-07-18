@@ -1,233 +1,376 @@
-# Examen du cours Prometheus & Grafana. (English version below)
+# Exam of the Prometheus & Grafana course
 
-### Structure du repo :
+This project implements a complete monitoring stack for a **Bike Sharing** regression model predicting the target variable `cnt` from the UCI Bike Sharing dataset.
 
-```
+The stack includes:
+
+- A **FastAPI** service exposing prediction and evaluation endpoints
+- **Prometheus** for metrics scraping and alerting
+- **Grafana** for dashboards and visualization
+- **Node Exporter** for infrastructure monitoring
+- A **Makefile** for reproducible startup, shutdown, evaluation, and alert triggering
+
+The goal of the project is to monitor both:
+- **API performance**
+- **Model performance**
+- **Data drift / model drift signals**
+- **Infrastructure health**
+
+## Repository Structure
+
+```text
 ├── deployment
-│   ├── prometheus/
-│   │   └── prometheus.yml
-├── src/
-│   ├── api/
-│   │   ├── Dockerfile
-│   │   ├── main.py
-│   │   └── requirements.txt
-│   ├── evaluation/
-│   │   ├── Dockerfile
-│   │   ├── requirements.txt
-│   │   └── run_evaluation.py
+│   ├── grafana
+│   │   ├── dashboards
+│   │   │   ├── api-performance.json
+│   │   │   ├── infrastructure-overview.json
+│   │   │   └── model-performance-drift.json
+│   │   └── provisioning
+│   │       ├── dashboards
+│   │       │   └── dashboards.yaml
+│   │       └── datasources
+│   │           └── datasources.yaml
+│   ├── prometheus
+│   │   ├── prometheus.yml
+│   │   └── rules
+│   │       └── alert_rules.yml
+├── scripts
+│   └── generate_traffic.sh
+├── src
+│   └── api
+│       ├── Dockerfile
+│       ├── main.py
+│       ├── requirements.txt
+│       └── data
+│           └── hour.csv
 ├── docker-compose.yml
-└── Makefile
+├── Makefile
+└── run_evaluation.py
 ```
 
-#### Contexte de l'Examen
+## Exam Context
 
-Vous êtes chargé(e) de mettre en place une solution de monitoring complète pour un modèle de prédiction du nombre de vélos partagés (`cnt`) basé sur le dataset "Bike Sharing UCI". L'objectif est de garantir que les performances du modèle et les dérives des données sont constamment surveillées, visualisées et alertables, avec un accent particulier sur l'automatisation de la création des dashboards Grafana.
+You are tasked with implementing a comprehensive monitoring solution for a bike sharing prediction model (`cnt`) based on the **Bike Sharing UCI** dataset.
 
-Vous partirez du dépôt Git suivant :
+The objective is to ensure that:
+- prediction requests are monitored,
+- model evaluation metrics are exposed,
+- drift signals are tracked,
+- dashboards are automatically provisioned,
+- alerts can be triggered and verified.
 
-```
-https://github.com/DataScientest/PromGraf-MLOps-Exam-Student
-```
+Initial template repository:
 
-Celui-ci qui contient une structure de base vide pour l'API et les configurations.
+[https://github.com/DataScientest/PromGraf-MLOps-Exam-Student](https://github.com/DataScientest/PromGraf-MLOps-Exam-Student)
 
-**Variables clés du dataset :**
-*   **Variable cible (`target`) :** `cnt`
-*   **Variables numériques :** `temp`, `atemp`, `hum`, `windspeed`, `mnth`, `hr`, `weekday`
-*   **Variables catégorielles :** `season`, `holiday`, `workingday`, `weathersit`
+## Dataset Variables
 
-#### Consignes Générales
+- **Target variable:** `cnt`
+- **Numerical variables:** `temp`, `atemp`, `hum`, `windspeed`, `mnth`, `hr`, `weekday`
+- **Categorical variables:** `season`, `holiday`, `workingday`, `weathersit`
 
-1.  **Qualité du Code et de la Configuration :** Le code doit être propre, commenté et les configurations claires et bien structurées.
-2.  **Reproductibilité :** Le projet doit pouvoir être lancé et fonctionnel sur une autre machine en exécutant une simple commande `make`.
-3.  **Automatisation :** Privilégiez l'automatisation chaque fois que possible, notamment pour la mise en place des dashboards Grafana.
-4.  **Versionnement :** Assurez-vous que tous les fichiers nécessaires (code, configurations, dashboards JSON) sont inclus dans votre rendu.
+## Implemented Features
 
-#### Tâches Spécifiques
+### 1. FastAPI regression API
 
-Pour réussir cet examen, vous devrez implémenter les points suivants :
+The API is implemented in `src/api/main.py`.
 
-**I. Préparation de l'Environnement et de l'API :**
+It:
+- loads and prepares the Bike Sharing dataset,
+- trains a `RandomForestRegressor` on **January 2011** data,
+- keeps the trained model in memory,
+- exposes prediction and monitoring endpoints.
 
-*   **Construction de l'API :**
-    *   Vous devrez **construire l'API FastAPI** (`src/api/main.py`) pour un modèle de régression prédisant le nombre de vélos (`cnt`).
-    *   **Intégrez les fonctions de chargement et de préparation des données** (`_fetch_data`, `_process_data`) ainsi que **d'entraînement du `RandomForestRegressor`** (`_train_and_predict_reference_model`) sur les données de janvier 2011. Le modèle doit être entraîné une seule fois (par exemple, au démarrage du conteneur API ou via une cible `make train` dédiée) et chargé pour l'inférence.
-    *   Votre API devra exposer un endpoint `/predict` qui accepte les features du `Bike Sharing` dataset (la class `BikeSharingInput` fournie) et retourne une prédiction.
-    *   Assurez-vous que le `Dockerfile` et le `requirements.txt` de votre API sont corrects (incluant toutes les dépendances nécessaires).
-*   Configurez le `docker-compose.yml` pour lancer :
-    *   Votre API (que vous nommerez `bike-api`, sur le port 8080).
-    *   Prometheus (sur le port 9090).
-    *   Grafana (sur le port 3000).
-    *   `node-exporter` (sur le port 9100) pour le monitoring de l'infrastructure hôte.
+### 2. Endpoints
 
-**II. Instrumentation de l'API et Collecte de Métriques dans Prometheus :**
+- `GET /`
+  - Welcome message
 
-*   Dans le fichier `api/main.py` :
-    *   Définissez et incrémentez les métriques suivantes (utilisant `prometheus_client` et votre `CollectorRegistry`) :
-        *   `api_requests_total` (Counter, avec labels `endpoint`, `method`, `status_code`).
-        *   `api_request_duration_seconds` (Histogram, avec labels `endpoint`, `method`, `status_code`).
-        *   `model_rmse_score` (Gauge, pour le Root Mean Squared Error du modèle de régression, mise à jour via l'endpoint `/evaluate`).
-        *   `model_mae_score` (Gauge, pour le Root Mean Squared Error du modèle de régression, mise à jour via l'endpoint `/evaluate`).
-        *   `model_r2_score` (Gauge, pour le Root Mean Squared Error du modèle de régression, mise à jour via l'endpoint `/evaluate`).
-        *   **Une métrique de votre choix :** Implémentez **une métrique supplémentaire jugée pertinente** pour le monitoring de ce modèle de régression et des dérives (par exemple, `model_mape_score`, `evidently_data_drift_detected_status` (Gauge), ou le score de dérive pour une feature spécifique). Justifiez brièvement (dans les commentaires du code ou un `README` rapide) pourquoi cette métrique est pertinente.
-    *   Implémentez l'endpoint `/evaluate` :
-        *   Il acceptera des données "courantes" pour une période (ex: une semaine de février).
-        *   Il utilisera le modèle entraîné pour faire des prédictions sur ces données.
-        *   Il exécutera un **rapport Evidently** (`RegressionPreset` ou `DataDriftPreset`) en utilisant les données de janvier (référence) et les données "courantes" fournies.
-        *   **Il extraira le `RMSE`, `MAE`, `R2Score` et votre métrique de choix** des résultats du rapport Evidently (utilisez la documentation d'Evidently ou la structure des objets `Report` / `Snapshot` / `Metric` pour cela) et mettra à jour les `Gauge` ou `Counter` Prometheus correspondants.
-        *   la class `EvaluationReportOutput` vous donne un exemple de format de sortie attendu.
-    *   Exposez toutes ces métriques via l'endpoint `/metrics`.
-*   Configurez `deployment/prometheus/prometheus.yml` pour :
-    *   Scraper votre API `bike-api`.
-    *   Scraper `node-exporter`.
-*   Créez un fichier `deployment/prometheus/rules/alert_rules.yml` et configurez au moins une règle d'alerte Prometheus (par exemple, si l'API est `down`).
+- `GET /health`
+  - Health status of the API
+  - Confirms whether the model and reference dataset are loaded
 
-**III. Visualisation Automatisée avec Grafana :**
+- `POST /predict`
+  - Accepts bike sharing features
+  - Returns a predicted bike count
 
-*   Configurez Grafana pour qu'il soit lancé avec Docker Compose.
-*   **Implémentez le "Dashboards as Code" :**
-    *   Créez un dossier `deployment/grafana/dashboards/` et placez-y des fichiers JSON de dashboards préalablement crées (par vous même via l'interface, récupérés sur le Hub Grafana, etc.).
-    *   Configurez le provisioning de Grafana via un fichier YAML (par exemple, `deployment/grafana/provisioning/dashboards.yaml`) pour qu'il charge automatiquement ces dashboards au démarrage.
-*   **Créez trois dashboards distinct :**
-    *   **Dashboard "API Performance" :** Doit inclure des panels pour le taux de requêtes, la latence (P95), et le taux d'erreur de votre API.
-    *   **Dashboard "Model Performance & Drift" :** Doit inclure des panels pour les scores du modèle (`model_rmse_score`, `model_mae_score`, `model_r2_score`, etc.) et la métrique personnalisée que vous avez choisie (ex: score de dérive de données).
-    *   **Dashboard "Infrastructure Overview" :** Doit inclure des panels pour l'utilisation CPU, RAM, et l'espace disque (via `node-exporter`).
+- `POST /evaluate`
+  - Accepts current evaluation data for a given time period
+  - Runs prediction on the batch
+  - Computes regression metrics
+  - Runs Evidently-based drift analysis
+  - Updates Prometheus gauges
 
-    > Vous êtes libres d'ajouter des panels pour chacun de dashboards, si les metrics qu'ils suivent sont pertinentes pour le dashboard en question.
+- `POST /trigger-drift`
+  - Intentionally sets extreme metric values
+  - Used to test alerting behavior
 
-**IV. Alerting (Prometheus et Grafana) :**
+- `GET /metrics`
+  - Exposes Prometheus metrics
 
-*   Vous devez avoir une alerte configurée dans Prometheus, comme demandé plus haut.
-*   **Configurez au moins une alerte directement dans l'interface de Grafana.** Cette alerte doit être basée sur une métrique ML (ex: si le RMSE du modèle dépasse un seuil, ou si votre métrique de dérive choisie indique un problème).
+## Prometheus Metrics
 
-**V. Simulation de Trafic et Évaluation :**
+The following metrics are instrumented:
 
-*   Le script Python `run_evaluation.py` vous sera **fourni**. Ce script permettra de charger un echantillon de données du dataset "Bike Sharing" pour des périodes spécifiques (ex: semaines de février) et d'envoyer ces données à l'endpoint `/evaluate` de votre API. Vous devrez vous assurer que votre endpoint `/evaluate` accepte le format de données envoyé par ce script.
-*   Fournissez un script simple (ou une commande `curl` répétée dans un script shell) pour générer du trafic sur l'endpoint `/predict` afin de simuler l'utilisation réelle de l'API.
+- `api_requests_total`
+  - Counter
+  - Labels: `endpoint`, `method`, `status_code`
 
-**VI. Livrables :**
+- `api_request_duration_seconds`
+  - Histogram
+  - Labels: `endpoint`, `method`, `status_code`
 
-*   Rendez une **archive `.tar` ou `.zip`** de l'ensemble de votre projet.
-*   L'archive doit contenir tous les fichiers nécessaires (votre `docker-compose.yml`, votre dossier `src`, votre dossier `deployment`, votre `makefile`, etc.).
-*   Le projet doit contenir un **`Makefile` à la racine** avec les cibles suivantes :
-    *   `all` : Pour démarrer tous les services (API, Prometheus, Grafana, Node Exporter).
-    *   `stop` : Pour arrêter tous les services.
-    *   `evaluation` : Pour exécuter le script `run_evaluation.py`, qui mettra à jour les métriques dans Prometheus.
-    *   `fire-alert` : Pour déclencher intentionnellement une des alertes que vous avez configurées (ex: un endpoint `/trigger-drift` dans votre API qui simule une dérive en retournant des valeurs extrêmes à Evidently, ou en forçant le RMSE à être très élevé pour un petit lot de données). Vous devrez justifier quelle alerte est testée.
+- `model_rmse_score`
+  - Gauge
 
----
+- `model_mae_score`
+  - Gauge
 
-# Exam of the Prometheus & Grafana course.
+- `model_r2_score`
+  - Gauge
 
-### Repository Structure :
+- `model_mape_score`
+  - Gauge
 
-```
-├── deployment
-│   ├── prometheus/
-│   │   └── prometheus.yml
-├── src/
-│   ├── api/
-│   │   ├── Dockerfile
-│   │   ├── main.py
-│   │   └── requirements.txt
-│   ├── evaluation/
-│   │   ├── Dockerfile
-│   │   ├── requirements.txt
-│   │   └── run_evaluation.py
-├── docker-compose.yml
-└── Makefile
+- `evidently_data_drift_detected_status`
+  - Gauge
+  - `1` means drift detected, `0` means no drift detected
+
+### Why the custom metric is relevant
+
+Two additional model monitoring signals are used:
+
+- `model_mape_score` helps interpret prediction error in relative terms
+- `evidently_data_drift_detected_status` provides a simple and alert-friendly drift signal for dashboarding and alerting
+
+## Docker Compose Services
+
+The stack starts the following services:
+
+- `bike-api` on port `8080`
+- `prometheus` on port `9090`
+- `grafana` on port `3000`
+- `node-exporter` on port `9100`
+
+## Prometheus Configuration
+
+Prometheus scrapes:
+- `bike-api`
+- `node-exporter`
+- `prometheus`
+
+An alert rule is defined in:
+
+```text
+deployment/prometheus/rules/alert_rules.yml
 ```
 
-#### Exam Context
+### Implemented Prometheus Alert
 
-You are tasked with implementing a comprehensive monitoring solution for a bike sharing prediction model (`cnt`) based on the "Bike Sharing UCI" dataset. The goal is to ensure that the model's performance and data drifts are constantly monitored, visualized, and alertable, with a particular focus on automating the creation of Grafana dashboards.
+- **BikeApiDown**
+  - Condition: `up{job="bike-api"} == 0`
+  - Duration: `for: 1m`
 
-You will start from the following Git repository:
+This alert verifies that the API is reachable.
 
-https://github.com/DataScientest/PromGraf-MLOps-Exam-Student
+## Grafana Dashboards
 
-This one contains an empty base structure for the API and configurations.
+Grafana is configured using **Dashboards as Code**.
 
-**Key variables of the dataset:**
-*   **Target variable (`target`):** `cnt`
-*   **Numerical variables:** `temp`, `atemp`, `hum`, `windspeed`, `mnth`, `hr`, `weekday`
-*   **Categorical variables:** `season`, `holiday`, `workingday`, `weathersit`
+Provisioning files:
+- `deployment/grafana/provisioning/datasources/datasources.yaml`
+- `deployment/grafana/provisioning/dashboards/dashboards.yaml`
 
-#### General Instructions
+Dashboard JSON files:
+- `deployment/grafana/dashboards/api-performance.json`
+- `deployment/grafana/dashboards/model-performance-drift.json`
+- `deployment/grafana/dashboards/infrastructure-overview.json`
 
-1.  **Code and Configuration Quality:** The code must be clean, commented, and the configurations clear and well-structured.
-2.  **Reproducibility:** The project must be able to run and function on another machine by executing a simple command `make`.
-3.  **Automation:** Favor automation whenever possible, especially for setting up Grafana dashboards.
-4.  **Versioning:** Ensure that all necessary files (code, configurations, JSON dashboards) are included in your submission.
+### Dashboard 1: API Performance
 
-#### Specific Tasks
+Includes:
+- request rate
+- API latency (P95)
+- error rate
 
-To succeed in this exam, you will need to implement the following points:
+### Dashboard 2: Model Performance & Drift
 
-**I. Preparation of the Environment and the API:**
+Includes:
+- RMSE
+- MAE
+- R2
+- MAPE
+- drift detection status
 
-*   **API Construction:**
-    *   You will need to **build the FastAPI** (`src/api/main.py`) for a regression model predicting the number of bikes (`cnt`).
-    *   **Integrate the data loading and preparation functions** (`_fetch_data`, `_process_data`) as well as **training the `RandomForestRegressor`** (`_train_and_predict_reference_model`) on the data from January 2011. The model should be trained only once (for example, at the startup of the API container or via a dedicated `make train` target) and loaded for inference.
-    *   Your API should expose an endpoint `/predict` that accepts the features from the `Bike Sharing` dataset (the `BikeSharingInput` class provided) and returns a prediction.
-    *   Ensure that the `Dockerfile` and `requirements.txt` of your API are correct (including all necessary dependencies).
-*   Configure the `docker-compose.yml` to launch:
-    *   Your API (which you will name `bike-api`, on port 8080).
-    *   Prometheus (on port 9090).
-    *   Grafana (on port 3000).
-    *   `node-exporter` (on port 9100) for monitoring the host infrastructure.
+### Dashboard 3: Infrastructure Overview
 
-**II. API Instrumentation and Metrics Collection in Prometheus:**
+Includes:
+- CPU usage
+- memory usage
+- disk usage
 
-*   In the file `api/main.py`:
-    *   Define and increment the following metrics (using `prometheus_client` and your `CollectorRegistry`):
-        *   `api_requests_total` (Counter, with labels `endpoint`, `method`, `status_code`).
-        *   `api_request_duration_seconds` (Histogram, with labels `endpoint`, `method`, `status_code`).
-        *   `model_rmse_score` (Gauge, for the Root Mean Squared Error of the regression model, updated via the `/evaluate` endpoint).
-        *   `model_mae_score` (Gauge, for the Mean Absolute Error of the regression model, updated via the `/evaluate` endpoint).
-        *   `model_r2_score` (Gauge, for the R-squared score of the regression model, updated via the `/evaluate` endpoint).
-        *   **A metric of your choice:** Implement **an additional metric deemed relevant** for monitoring this regression model and drifts (for example, `model_mape_score`, `evidently_data_drift_detected_status` (Gauge), or the drift score for a specific feature). Briefly justify (in code comments or a quick `README`) why this metric is relevant.
-    *   Implement the `/evaluate` endpoint:
-        *   It will accept "current" data for a period (e.g., one week in February).
-        *   It will use the trained model to make predictions on this data.
-        *   It will execute an **Evidently report** (`RegressionPreset` or `DataDriftPreset`) using the January data (reference) and the provided "current" data.
-        *   **It will extract the `RMSE`, `MAE`, `R2Score`, and your chosen metric** from the Evidently report results (use the Evidently documentation or the structure of `Report` / `Snapshot` / `Metric` objects for this) and update the corresponding Prometheus `Gauge` or `Counter`.
-        *   The class `EvaluationReportOutput` gives you an example of the expected output format.
-    *   Expose all these metrics via the `/metrics` endpoint.
-*   Configure `deployment/prometheus/prometheus.yml` to:
-    *   Scrape your API `bike-api`.
-    *   Scrape `node-exporter`.
-*   Create a file `deployment/prometheus/rules/alert_rules.yml` and configure at least one Prometheus alert rule (for example, if the API is `down`).
+## Alerting
 
-**III. Automated Visualization with Grafana:**
+### Prometheus alert
+A Prometheus alert is configured for API availability.
 
-*   Configure Grafana to run with Docker Compose.
-*   **Implement "Dashboards as Code":**
-    *   Create a folder `deployment/grafana/dashboards/` and place JSON files of dashboards previously created (by yourself via the interface, retrieved from the Grafana Hub, etc.) in it.
-    *   Configure Grafana provisioning via a YAML file (for example, `deployment/grafana/provisioning/dashboards.yaml`) to automatically load these dashboards on startup.
-*   **Create three distinct dashboards:**
-    *   **Dashboard "API Performance":** Must include panels for request rate, latency (P95), and error rate of your API.
-    *   **Dashboard "Model Performance & Drift":** Must include panels for model scores (`model_rmse_score`, `model_mae_score`, `model_r2_score`, etc.) and the custom metric you have chosen (e.g., data drift score).
-    *   **Dashboard "Infrastructure Overview":** Must include panels for CPU usage, RAM, and disk space (via `node-exporter`).
+### Grafana alert
+A Grafana UI alert should be configured on an ML metric, for example:
+- `model_rmse_score > threshold`
+- or `evidently_data_drift_detected_status == 1`
 
-> You are free to add panels for each dashboard if the metrics they track are relevant to the dashboard in question.
+The `fire-alert` Make target can be used to trigger this state intentionally.
 
-**IV. Alerting (Prometheus and Grafana):**
+## Traffic Simulation
 
-*   You must have an alert configured in Prometheus, as requested above.
-*   **Configure at least one alert directly in the Grafana interface.** This alert should be based on an ML metric (e.g., if the model's RMSE exceeds a threshold, or if your chosen drift metric indicates a problem).
+A shell script is provided:
 
-**V. Traffic Simulation and Evaluation:**
+```text
+scripts/generate_traffic.sh
+```
 
-*   The Python script `run_evaluation.py` will be **provided** to you. This script will load a sample of data from the "Bike Sharing" dataset for specific periods (e.g., weeks of February) and send this data to the `/evaluate` endpoint of your API. You will need to ensure that your `/evaluate` endpoint accepts the data format sent by this script.
-*   Provide a simple script (or a repeated `curl` command in a shell script) to generate traffic on the `/predict` endpoint to simulate real usage of the API.
+It sends repeated POST requests to `/predict` using realistic Bike Sharing samples.
 
-**VI. Deliverables :**
+## Evaluation Script
 
-*   Create a **`.tar` or `.zip` archive** of your entire project.
-*   The archive must contain all necessary files (your `docker-compose.yml`, your `src` folder, your `deployment` folder, your `makefile`, etc.).
-*   The project must contain a **`Makefile` at the root** with the following targets:
-    *   `all`: To start all services (API, Prometheus, Grafana, Node Exporter).
-    *   `stop`: To stop all services.
-    *   `evaluation`: To run the `run_evaluation.py` script, which will update the metrics in Prometheus.
-    *   `fire-alert`: To intentionally trigger one of the alerts you have configured (e.g., an endpoint `/trigger-drift` in your API that simulates drift by returning extreme values to Evidently, or by forcing the RMSE to be very high for a small batch of data). You will need to justify which alert is being tested.
+The provided script:
+
+```text
+run_evaluation.py
+```
+
+fetches the Bike Sharing dataset, prepares weekly February batches, and sends them to:
+
+```text
+POST /evaluate
+```
+
+This updates the model monitoring metrics in Prometheus.
+
+## Makefile Targets
+
+The root `Makefile` contains the following targets:
+
+- `make all`
+  - Start all services
+
+- `make stop`
+  - Stop all services
+
+- `make traffic`
+  - Generate prediction traffic on `/predict`
+
+- `make evaluation`
+  - Run `run_evaluation.py`
+
+- `make fire-alert`
+  - Trigger artificial drift / degraded model metrics
+
+- `make ps`
+  - Show running services
+
+## How to Run
+
+### 1. Start the full stack
+
+```bash
+make all
+```
+
+### 2. Check API health
+
+```bash
+curl -s http://localhost:8080/health | python -m json.tool
+```
+
+### 3. Generate traffic
+
+```bash
+make traffic
+```
+
+### 4. Run evaluation
+
+```bash
+make evaluation
+```
+
+### 5. Trigger alert state
+
+```bash
+make fire-alert
+```
+
+### 6. Check running services
+
+```bash
+make ps
+```
+
+## Access URLs
+
+- API: [http://localhost:8080](http://localhost:8080)
+- Prometheus: [http://localhost:9090](http://localhost:9090)
+- Grafana: [http://localhost:3000](http://localhost:3000)
+- Node Exporter: [http://localhost:9100](http://localhost:9100)
+
+Default Grafana login:
+- user: `admin`
+- password: `admin`
+
+## Final Deliverable
+
+The final submission must be a `.tar` or `.zip` archive containing:
+- source code
+- Docker and Compose files
+- Prometheus configuration
+- Grafana provisioning files
+- dashboard JSON files
+- Makefile
+- evaluation script
+- traffic script
+
+Example archive command:
+
+```bash
+tar --exclude='.git' --exclude='__pycache__' --exclude='.venv' --exclude='*.pyc' -cvf bike-monitoring-exam.tar .
+```
+
+## Notes
+
+- The model is trained once on startup using January 2011 reference data.
+- Evaluation batches use later periods to simulate production monitoring.
+- The `trigger-drift` endpoint is intentionally used for alert testing.
+- Dashboard provisioning requires correct JSON file paths and Grafana provisioning mounts.
+
+## Grafana Provisioning Troubleshooting
+
+Grafana dashboard provisioning uses a file-based provider located at:
+
+`/etc/grafana/provisioning/dashboards/dashboards.yaml`
+
+Dashboard JSON files must be placed in the folder configured in `options.path`, which is:
+
+`/var/lib/grafana/dashboards`
+
+If dashboards do not appear in Grafana, check:
+- the provider YAML path,
+- the dashboard JSON mount path,
+- the validity of the JSON files,
+- Grafana startup logs for provisioning errors.
+
+## Grafana Dashboard Provisioning
+
+Grafana dashboards are provisioned via file-based configuration.
+
+- Provider file: `/etc/grafana/provisioning/dashboards/dashboards.yaml`
+- Dashboard JSON files: `/var/lib/grafana/dashboards`
+- Datasource file: `/etc/grafana/provisioning/datasources/datasources.yaml`
+
+The dashboard provider loads all JSON dashboard definitions from the configured path at startup and continuously watches for updates.
+
+If dashboards are not visible, check:
+- the provider YAML path,
+- the dashboard JSON mount path,
+- the validity of the JSON files,
+- Grafana logs for provisioning errors.

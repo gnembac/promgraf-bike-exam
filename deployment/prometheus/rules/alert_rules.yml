@@ -1,0 +1,12 @@
+groups:
+  - name: bike-api-alerts
+    rules:
+      - alert: BikeApiDown
+        expr: up{job="bike-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          team: mlops
+        annotations:
+          summary: "Bike API is down"
+          description: "The bike-api target has been unreachable for more than 1 minute."
